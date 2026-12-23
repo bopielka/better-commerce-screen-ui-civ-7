@@ -299,7 +299,24 @@ function scheduleRecheck({ force = false } = {}) {
  */
 
 /**
- * Is this notification the thing blocking the end of the turn, with nothing to be done?
+ * Does anything OTHER than the assign notification hold the turn?
+ *
+ * ⚠️ `getEndTurnBlockingType` names only the TOP blocker, and `withoutOurBlocker` hides them all.
+ * Without this the turn ended over NOTIFICATION_CHOOSE_CIVILIZATION on an Age's last turn and the
+ * game picked the civilization itself. Same test as `panel-action`'s slot icons.
+ *
+ * ⚠️ Compared by TYPE, not id: a second copy of the assign notification is not another blocker.
+ */
+function somethingElseBlocks(playerID) {
+    return (Game.Notifications.getIdsForPlayer(playerID) ?? []).some(
+        (id) =>
+            Game.Notifications.getBlocksTurnAdvancement(id) &&
+            Game.Notifications.getType(id) !== hiddenNotificationType(),
+    );
+}
+
+/**
+ * Is this notification the ONLY thing blocking the end of the turn, with nothing to be done?
  */
 function blockingPointlessly(playerID) {
     if (!suppressionEnabled()) {
@@ -312,6 +329,10 @@ function blockingPointlessly(playerID) {
         }
         const blockerId = Game.Notifications.findEndTurnBlocking(playerID, type);
         if (!blockerId || Game.Notifications.getType(blockerId) !== hiddenNotificationType()) {
+            return false;
+        }
+        // ⚠️ Before `anythingCanBePlaced`: a few cheap reads against a possible run of `canStart`.
+        if (somethingElseBlocks(playerID)) {
             return false;
         }
         return !anythingCanBePlaced();

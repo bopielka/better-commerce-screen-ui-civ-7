@@ -170,8 +170,14 @@ the first produced a button reading **"End Turn" that opened the Commerce screen
 | `refreshActionButton` | what the button **looks like** |
 | `tryEndTurn` | what pressing it **does** — `canEndTurn` re-reads the blocker and, on finding one, calls `activateBlockingNotification` instead of ending the turn |
 
-Both go through `blockingPointlessly(playerID)`: is this notification the thing blocking the end of
-the turn, **and** is there nothing to be done?
+Both go through `blockingPointlessly(playerID)`: is this notification the **only** thing blocking
+the end of the turn, **and** is there nothing to be done?
+
+⚠️ **"Only" has to be checked separately** (`somethingElseBlocks`). `getEndTurnBlockingType` names
+just the top blocker, while the substitution below hides every one of them. Before 1.22 the turn
+could end over `NOTIFICATION_CHOOSE_CIVILIZATION` on an Age's last turn, and the game picked the
+civilization itself. While another blocker waits, the main button therefore behaves as in the
+unmodded game: it shows the assign notification, and the other one is a slot icon beside it.
 
 ### `withoutOurBlocker(body)`
 
