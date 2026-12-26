@@ -584,6 +584,9 @@ keeps the job architecture cheap. Job 1 calling `assignableCopy` for a pair cost
 if job 6 asks about the very same pair later in the same call, `eligibilityByCity` already has the
 answer and the engine is not asked again.
 
+⚠️ **`assignableCopy` never asks about a City resource in a Town.** The data already refuses it, and
+asking was one `canStart` per copy per Town, again after every placement there.
+
 ⚠️ **One settlement, not the board.** A placement changes the settlement it landed in; the other
 settlements' scores are computed from yields `headless-model.js` holds frozen until the loop's
 full re-read — so keeping them returns the same numbers. That pairing is load-bearing: the full
@@ -719,7 +722,7 @@ rejected pair would be chosen again every pass and the loop would never finish.
 settlement (or the target) has a free slot and no camel in scope is still in the pool — the one
 board on which `bestAssignment` cannot score a pair. Anything it cannot tell answers "yes" and
 the full run decides; `verifyScreenMatchesEngine` still runs. It exists because automatic
-assignment re-runs every 15 s while an arrival waits, and on a full empire each of those runs was
+assignment re-runs on every trigger while an arrival waits, and on a full empire each of those runs was
 a cold read and score of every settlement to place nothing.
 
 `awaitAssignment` asks **the settlement itself** whether the resource has arrived, polling from
@@ -825,9 +828,10 @@ the thing they were waiting to see work.
 
 ### When it runs
 
-⚠️ **There is no "resource acquired" engine event.** Checked against the engine's own event
-names: the closest are `ResourceAddedToMap` (a resource appearing on the **map**, not in your
-hands) and `ResourceAssigned`. So a spread of cheap events is watched and **two** questions are
+⚠️ **No "resource acquired" engine event is known to work.** The closest are `ResourceAddedToMap` (a
+resource appearing on the **map**, not in your hands) and `ResourceAssigned`. `PlayerResourceChanged`
+is in the game's `gamecore-events.xml` but no game screen listens for it; `[resource-event-probe]`
+lines in `UI.log` record what it carries until that is settled. So a spread of cheap events is watched and **two** questions are
 asked on each: has the set of resources grown, and has the empire's **room** for them?
 
 ```
@@ -874,6 +878,11 @@ still out there. **The events make it feel instant; the sweep makes it correct.*
 It is cheap enough to justify: one walk over the player's resources and one over the cities, no
 `canStart` calls. Sweeps are **silent when they find nothing** (`quiet`), or the log would fill
 with them — and a sweep landing on top of a real event does not silence that event's report.
+
+⚠️ **A sweep does not repeat a pass that placed nothing** (`stuckOn`). An arrival nothing accepts — a
+City resource with room only in Towns — stays out of `known`, so every sweep used to score and
+`canStart` the whole empire again. The sweep is skipped while the mode, the waiting arrivals and
+every settlement's slots are what they were; a real trigger always asks again.
 
 ### ⚠️ None of this needs the Commerce screen, and it never opens it
 
@@ -941,6 +950,8 @@ trigger's remaining retries.
 
 ### Other invariants
 
+- Nothing starts once End Turn is pressed ([`turn.js`](05-engine.md)) or while the game has
+  assignment shut (`isAssignmentLocked`). Neither touches `known`, so the arrival is still new later.
 - Skipped entirely while `getCommerceModel()` is non-null — the player is looking at the screen
   and may be mid-drag.
 - ⚠️ `known` is **not** updated when nothing new was found; it already equals `current`, and
@@ -1021,6 +1032,8 @@ ever. Each value is returned **once per local turn**; the second time it is left
 
 ### Other invariants
 
+- ⚠️ **Nothing is released once End Turn is pressed** ([`turn.js`](05-engine.md)). The queue is
+  dropped; what was in it is not in `approved`, so the check at the next turn's start finds it again.
 - Nothing is listened for while the mode is anything else; `applyMode` attaches and detaches on
   `CommerceOptionsChangedEventName`, the same handshake `auto-assign.js` uses.
 - ⚠️ **The mode is not read at load.** `CommerceOptions.autoAssignMode` memoises `UI.getOption`,

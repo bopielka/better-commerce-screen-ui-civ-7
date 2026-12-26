@@ -405,7 +405,7 @@ export function startSortTabs(options) {
  * which of two comes first (most of what the tab counts, then most resources in all).
  *
  * ⚠️ ONE PER PASS, never kept: it resolves the tab once and scores each route once, which holds only
- * while neither changes - `pick` redraws on the next frame, and `routeInfo` replaces the entries.
+ * while neither changes - `pick` redraws on the next frame, and `readRoutes` replaces the entries.
  */
 export function routeScorer(section) {
     const tab = activeTabFor(section);

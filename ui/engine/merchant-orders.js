@@ -11,7 +11,7 @@
  * Three tries per unit per turn - a route signed counts as a try, same as a move; a deliberate
  * click resets it.
  *
- * ⚠️ NO COMMAND ONCE THE TURN IS ENDED - see `isLocalTurnOpen`. Reported against 1.19 as end turn
+ * ⚠️ NO COMMAND ONCE THE TURN IS ENDED - see ./turn.js. Reported against 1.19 as end turn
  * spinning for ever, with MAKE_TRADE_ROUTE after "movement remaining after completing automation".
  *
  * ⚠️ STORED IN THE SAVE (./save-store.js) as the target plot index plus one, so zero can mean
@@ -36,6 +36,7 @@ import {
     wakeMerchant,
 } from './merchant.js';
 import { savedMap, writeSaved } from './save-store.js';
+import { currentTurn, isLocalTurnOpen } from './turn.js';
 import { onEngineEvent, onLocalPlayerEvent } from './events.js';
 import { log, warn } from '../support/diagnostics.js';
 import { registerMemoryGauges } from '../support/memory-probe.js';
@@ -159,14 +160,6 @@ const wasTravelling = new Set();
 /** Long enough for a refusal to come back, far shorter than any human decision. */
 const OURS_WINDOW_MS = 1500;
 
-function currentTurn() {
-    try {
-        return Number(Game.turn);
-    } catch (error) {
-        return 0;
-    }
-}
-
 function mayAttempt(key) {
     const turn = currentTurn();
     const entry = attempts.get(key);
@@ -181,27 +174,12 @@ function mayAttempt(key) {
     return true;
 }
 
-/**
- * Whether this module may send the engine anything right now.
- *
- * ⚠️ FALSE FROM THE MOMENT END TURN IS PRESSED. The end-turn automation walks merchants along their
- * queued course, which raises exactly the events a pass runs on; a route signed then is a new
- * command after `sendTurnComplete`, the engine un-readies the turn while the button still believes
- * it was sent (`panel-action.js` shows "please wait" while `hasSentTurnComplete()`), and the turn
- * never ends. `LocalPlayerTurnBegin` runs a forced pass, so nothing waiting here is lost.
- * ⚠️ Cannot tell = closed: a skipped pass costs a turn, a wrong command costs the game.
- */
 let reportedClosedTurn = -1;
 
-function isLocalTurnOpen() {
-    let open = false;
-    try {
-        open = !GameContext.hasSentTurnComplete()
-            && Players.get(GameContext.localPlayerID)?.isTurnActive === true;
-    } catch (error) {
-        warn(`could not read whether the turn is still open: ${error}`);
-        return false;
-    }
+/** `isLocalTurnOpen` with the probe below. `LocalPlayerTurnBegin` runs a forced pass, so nothing
+ *  held back here is lost. */
+function mayCommandMerchants() {
+    const open = isLocalTurnOpen();
     // TEMPORARY PROBE (2026-09-30, end-turn hang report): once per turn. Remove once confirmed.
     if (!open && reportedClosedTurn !== currentTurn()) {
         reportedClosedTurn = currentTurn();
@@ -328,7 +306,7 @@ export function clearMerchantOrder(unitID) {
 /** One merchant: sign if the engine will have it, walk on if the caller allows it. */
 function advance(unit, city, mayMove) {
     warn(`[trade-crash-probe] advance: unit=${unitKey(unit?.id)} city=${city?.id?.id} mayMove=${mayMove}`);
-    if (!isLocalTurnOpen()) {
+    if (!mayCommandMerchants()) {
         return false;
     }
     // ⚠️ The cap is spent on a SEND, not on asking: a walking merchant is asked on every tile, and

@@ -3,9 +3,9 @@
  * under the cursor, and what the model says about it.
  */
 import { copyKey, sameCopy } from '../engine/resource-identity.js';
+import { resourceClassFromType } from '../engine/resource-types.js';
 import { log, warn } from '../support/diagnostics.js';
 import { registerMemoryGauges } from '../support/memory-probe.js';
-import { onGameDataStale } from '../support/game-data.js';
 
 const CITY_CARD_PREFIX = 'city-resource-container-';
 const CITY_CARD_SELECTOR = `[data-name^="${CITY_CARD_PREFIX}"]`;
@@ -434,7 +434,7 @@ export function reconcileScreenWithEngine(assignedTo) {
             dropped++;
             continue;
         }
-        const home = poolSubsectionFor(poolSubsections, entry.resourceType);
+        const home = poolSubsectionFor(model, entry);
         /*
          * ⚠️ Put back where it came from when no subsection will take it. Showing a resource in
          * the wrong place is a display fault the player can undo; dropping it would delete the
@@ -453,26 +453,30 @@ export function reconcileScreenWithEngine(assignedTo) {
     return { moved, returned, dropped };
 }
 
-/** ⚠️ The pool's subsections are keyed by resource CLASS, which is a lookup, so it is memoised. */
-const classByResourceType = new Map();
-
-// A resource's class is the age's own; see support/game-data.js.
-onGameDataStale(() => classByResourceType.clear());
-
-function poolSubsectionFor(subsections, resourceType) {
-    if (!resourceType) {
+/**
+ * The pool subsection the GAME would put this resource in, or null.
+ *
+ * ⚠️ The pool has TWO sections, connected to the trade network and not, with the same classes in
+ * each - and the model later takes the tile out of the one it works out from the origin
+ * settlement, so a tile filed in the other one can never be spliced again. Same rule as its own
+ * unassign: off-map is always connected, a class with no subsection of its own goes under Bonus.
+ */
+function poolSubsectionFor(model, entry) {
+    const className = resourceClassFromType(entry.resourceType);
+    if (!className) {
         return null;
     }
-    let className = classByResourceType.get(resourceType);
-    if (className === undefined) {
-        try {
-            className = GameInfo.Resources.lookup(resourceType)?.ResourceClassType ?? null;
-        } catch (error) {
-            className = null;
-        }
-        classByResourceType.set(resourceType, className);
+    let connected = true;
+    try {
+        connected = entry.isOffMap === true || model.resourceIsConnectedToTradeNetwork(entry.resourceValue);
+    } catch (error) {
+        warn(`could not tell which pool section ${entry.resourceType} belongs in: ${error}`);
     }
-    return className ? subsections.find((subsection) => subsection.type === className) ?? null : null;
+    const subsections = (model.data?.resourceTabData?.availableResourceSectionData ?? [])
+        .find((section) => section.isConnectedToTradeNetwork === connected)?.subSections ?? [];
+    return subsections.find((subsection) => subsection.type === className)
+        ?? subsections.find((subsection) => subsection.type === 'RESOURCECLASS_BONUS')
+        ?? null;
 }
 
 /**

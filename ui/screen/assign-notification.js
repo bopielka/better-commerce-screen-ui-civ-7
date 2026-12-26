@@ -16,7 +16,7 @@
  */
 import { PanelAction } from '/base-standard/ui/action/panel-action.js';
 
-import { canAssign } from '../engine/operations.js';
+import { canAssign, isAssignmentLocked } from '../engine/operations.js';
 import { grantsBonusSlots } from '../engine/resource-slots.js';
 import { isAutoAssignPending, isAutoAssignRunning } from '../planner/auto-assign.js';
 import { isAssignableToSettlement, resourceClassOf } from '../planner/facts.js';
@@ -144,6 +144,9 @@ export function anythingCanBePlaced() {
 
 function computeAnythingCanBePlaced() {
     try {
+        if (isAssignmentLocked()) {
+            return false;
+        }
         const player = Players.get(GameContext.localPlayerID);
         const cities = player?.Cities?.getCities() ?? [];
 
@@ -362,6 +365,43 @@ function withoutOurBlocker(body) {
         return body();
     } finally {
         Game.Notifications.getEndTurnBlockingType = realGetType;
+    }
+}
+
+/** How many assign notifications the engine holds for the local player right now. */
+function countAssignNotifications() {
+    return (Game.Notifications.getIdsForPlayer(GameContext.localPlayerID) ?? [])
+        .filter((id) => Game.Notifications.getType(id) === hiddenNotificationType()).length;
+}
+
+/** Long enough for a queued operation to land. */
+const CONSIDERED_PROBE_MS = 2000;
+let consideredProbesLeft = 5;
+
+/**
+ * ⚠️ TEMPORARY PROBE (2026-12-23), called as the Commerce screen closes. The game's model then
+ * sends `CONSIDER_ASSIGN_RESOURCE` with no arguments; if that is what clears this notification
+ * while resources still wait, the mod can send the same instead of hiding the icon. A count that
+ * drops to 0 with the pool not empty says yes. Remove once read. ⚠️ Capped, and it only reads.
+ */
+export function probeConsideredOperation() {
+    if (consideredProbesLeft <= 0) {
+        return;
+    }
+    consideredProbesLeft--;
+    try {
+        const before = countAssignNotifications();
+        setTimeout(() => {
+            try {
+                const waiting = Players.get(GameContext.localPlayerID)?.Resources?.getCountResourcesToAssign?.();
+                warn(`[considered-probe] Commerce screen closed: assign notifications ${before} -> `
+                    + `${countAssignNotifications()}, ${waiting} resource(s) still to assign`);
+            } catch (error) {
+                warn(`[considered-probe] could not read the notifications: ${error}`);
+            }
+        }, CONSIDERED_PROBE_MS);
+    } catch (error) {
+        warn(`[considered-probe] could not read the notifications: ${error}`);
     }
 }
 

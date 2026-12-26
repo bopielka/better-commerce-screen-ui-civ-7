@@ -252,8 +252,13 @@ language that words it differently. The route is looked up instead through
 `Trade.projectPossibleTradeRoutes` — the same call the model itself uses — which carries `domain`
 and `nearestCityId` as **data**.
 
+⚠️ **A card is matched to its route by settlement ID, not by title.** `targetByCard` files the target
+as the card is made, from the `tradeRoute` the game hands it. Matched by name, two settlements that
+share one shared a route too. The title is only the fallback, for a card another mod has wrapped in
+something other than its element.
+
 That projection is real work (it is what builds the whole tab), so it is cached in
-`routesByCityName` and invalidated on `TradeRouteAddedToMap`, `TradeRouteChanged`,
+`routesByTarget` and invalidated on `TradeRouteAddedToMap`, `TradeRouteChanged`,
 `LocalPlayerTurnBegin`, `DiplomacyEventEnded` and `DiplomacyQueueChanged` — the last two solely
 for a proposed "Improve Trade Relations" treaty resolving, listened for the same way
 `panel-diplomacy-actions.js` itself does.

@@ -116,6 +116,7 @@ resource in it costs no factory reads at all.
 ### `computeAnythingCanBePlaced()`
 
 ```
+0. the game has assignment shut (`isAssignmentLocked`) → false
 1. walk the settlements: collect assigned values, and those with a free slot
 2. unassigned = the player's resources minus assigned    ← no accessor exists
 3. ⚠️ if any unassigned resource grants bonus slots → true, regardless of free slots
@@ -259,6 +260,10 @@ feature that silently does nothing is the hardest failure to notice.
 notification is back within the second.** Its row in `notification.xml` carries `AutoNotify="True"`,
 so the engine re-raises it for as long as the condition holds, and the condition is "you have
 unassigned resources". **It cannot be cleared from the UI while those resources exist.**
+
+⚠️ **One candidate is still open:** the game's own screen sends `CONSIDER_ASSIGN_RESOURCE` as it
+closes. `[considered-probe]` lines in `UI.log` count the assign notifications before and after; if
+they reach 0 with resources still waiting, that operation is the way to clear it.
 
 ## Interaction with auto-assign
 

@@ -145,8 +145,8 @@ const CITY_RESOURCE_CLASS = 'RESOURCECLASS_CITY';
  * ⚠️ NEVER STRICTER THAN `bestAssignment`: "no" only when no settlement has a free slot and no
  * camel is in the pool - the one board it cannot score a pair on. Looser is safe (a throw, an
  * unreadable type, a slot no copy may take all answer yes); the full run decides. Automatic
- * assignment re-runs every 15 s while an arrival waits, and on a full empire each run was a cold
- * read and score of every settlement to place nothing.
+ * assignment re-runs on every trigger while an arrival waits, and on a full empire each run was a
+ * cold read and score of every settlement to place nothing.
  */
 function anythingCouldFit(scope, targetCityID) {
     try {

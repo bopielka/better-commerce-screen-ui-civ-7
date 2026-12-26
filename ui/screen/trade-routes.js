@@ -356,15 +356,21 @@ ${CARD_SELECTOR}.${NO_CRITERIA_CLASS} ${CRITERIA_BAND_SELECTOR} { display: none 
 
 let styleElement = null;
 let unwatch = null;
-let routesByCityName = null;
-/**
- * The same entries keyed by the target settlement.
- *
- * ⚠️ The by-NAME map is what a card can be matched on - a card carries its title and nothing else.
- * The SECTION pass works on the model's route data, which carries `cityID` and no name we could
- * trust, so it needs the other key. One index, filled by the same walk.
- */
+/** Every projected route, keyed by the settlement it goes to - see `targetKey`. */
 let routesByTarget = null;
+/**
+ * The same entries by composed name. ⚠️ ONLY for a card `targetByCard` does not know: two
+ * settlements can share a name, and the second one then took over the first one's card - its
+ * destination, its buttons and all.
+ */
+let routesByCityName = null;
+
+/**
+ * Card element -> `targetKey` of its route, filed as the card is made. The element itself carries
+ * its title and nothing else.
+ * ⚠️ Missing when another mod's card hands back something other than the element.
+ */
+const targetByCard = new WeakMap();
 
 /** Leaders we could sign a route with right now; filled by the same pass as the map. */
 let startableLeaders = null;
@@ -381,9 +387,9 @@ function importedResourceTypes(route) {
     return types;
 }
 
-function routeInfo() {
-    if (routesByCityName) {
-        return routesByCityName;
+function readRoutes() {
+    if (routesByTarget) {
+        return;
     }
     routesByCityName = new Map();
     routesByTarget = new Map();
@@ -423,8 +429,18 @@ function routeInfo() {
         warn(`could not read the trade routes: ${error}`);
     }
     // Which tabs are worth offering depends on what is actually in reach this turn.
-    setSortRoutes(Array.from(routesByCityName.values()));
-    return routesByCityName;
+    setSortRoutes(Array.from(routesByTarget.values()));
+}
+
+/** The route a card stands for, or null. @param name the card's title, for the fallback. */
+function routeOfCard(card, name) {
+    readRoutes();
+    const target = targetByCard.get(card);
+    return (target === undefined ? routesByCityName.get(name) : routesByTarget.get(target)) ?? null;
+}
+
+function cardName(card) {
+    return (card.querySelector(TITLE_SELECTOR)?.textContent ?? '').trim();
 }
 
 /**
@@ -530,8 +546,8 @@ function makeUnderwaySection() {
 
 /** The route entry this mod holds for one of the model's routes, or null. */
 function entryForRoute(route) {
-    routeInfo();
-    return routesByTarget?.get(targetKey(route?.cityID)) ?? null;
+    readRoutes();
+    return routesByTarget.get(targetKey(route?.cityID)) ?? null;
 }
 
 /**
@@ -810,7 +826,7 @@ function refreshSummary() {
     if (summaryShown && document.querySelector(`.${SUMMARY_CLASS}`)) {
         return;
     }
-    routeInfo();
+    readRoutes();
     showTradeSummary(startableLeaders ?? new Set());
     summaryShown = true;
 }
@@ -825,9 +841,9 @@ function decorate(card) {
     }
 
     const name = (title.textContent ?? '').trim();
-    const route = routeInfo().get(name);
+    const route = routeOfCard(card, name);
     // Filed for `applyFilterAndHeaders`, which walks the same cards straight after this.
-    routeByCardThisPass?.set(card, route ?? null);
+    routeByCardThisPass?.set(card, route);
     if (!route) {
         // A card whose route the projection does not list - leave it as the game drew it
         // rather than showing half a title.
@@ -1126,7 +1142,7 @@ function syncCriteriaBand(card, hide) {
 }
 
 /**
- * The route entry behind a card, found by its title.
+ * The route entry behind a card, remembered for the pass.
  *
  * ⚠️ ONCE PER CARD PER PASS. `decorate` and `applyFilterAndHeaders` each walk every card on the
  * screen, and both used to run this lookup - two `querySelector` calls and two map reads per card
@@ -1139,8 +1155,7 @@ function cardRoute(card) {
     if (cached !== undefined) {
         return cached;
     }
-    const name = (card.querySelector(TITLE_SELECTOR)?.textContent ?? '').trim();
-    const route = routeInfo().get(name) ?? null;
+    const route = routeOfCard(card, cardName(card));
     routeByCardThisPass?.set(card, route);
     return route;
 }
@@ -1668,7 +1683,11 @@ function TradeRouteCardWithDestination(props) {
                 'stopping short of a stack overflow instead of letting it crash the game');
             return null;
         }
-        return originalFactory(props);
+        const card = originalFactory(props);
+        if (card?.matches?.(CARD_SELECTOR)) {
+            targetByCard.set(card, targetKey(props.tradeRoute?.cityID));
+        }
+        return card;
     } finally {
         factoryDepth--;
     }

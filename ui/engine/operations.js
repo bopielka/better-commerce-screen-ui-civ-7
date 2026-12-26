@@ -98,6 +98,19 @@ export function assignRefusalReasons(cityID, resourceValue, isOffMap = false) {
     }
 }
 
+/**
+ * Whether the game has resource assignment shut altogether - its own screen offers nothing then.
+ * ⚠️ One cheap read, where finding out through `canAssign` costs a `canStart` per pair. Cannot tell
+ * = not shut: every request is still checked on its own.
+ */
+export function isAssignmentLocked() {
+    try {
+        return Players.get(GameContext.localPlayerID)?.Resources?.isResourceAssignmentLocked?.() === true;
+    } catch (error) {
+        return false;
+    }
+}
+
 /** Sends only if the engine agrees, so a refusal is reported rather than swallowed. */
 function checkedSend(args, what) {
     return canStart(args, what) && send(args, what);

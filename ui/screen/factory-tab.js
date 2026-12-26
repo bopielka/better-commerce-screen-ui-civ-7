@@ -4,7 +4,9 @@
  * ⚠️ Adding a tab means replacing `CommerceScreen` itself - the tab list is built inside it - so
  * this module loads whether or not any tab is ever opened, and it is also where the trade tab's
  * data is prepared on its way through. Registered at `existing + 100` so it wins over Resource+
- * whatever the load order, and the original factory is still called.
+ * whatever the load order.
+ * ⚠️ THE ORIGINAL IS NOT CALLED: this is a copy of the game's component with a tab added, so a game
+ * update to `commerce-screen.js` has to be carried over here by hand.
  */
 import { Show, createComponent, createMemo, mergeProps, onCleanup, onMount } from '/core/vendor/solid-js/dist/solid.js';
 import { Tab } from '/core/ui-next/components/tab.js';
@@ -27,6 +29,7 @@ import { prepareTradeTabData } from './trade-routes.js';
 import { takeRequestedTab } from './open-on-tab.js';
 import { releaseTabIcons, startTabIcons } from './tab-icons.js';
 import { TreasureConvoysContainer, withoutHomelandIdlers } from './treasure-tab.js';
+import { probeConsideredOperation } from './assign-notification.js';
 import { COMMERCE_PANEL_CONTEXT } from './close-screen.js';
 import { COMMERCE_SCREEN_SELECTOR } from './screen-parts.js';
 import { isExplorationAge, isFactoryAge } from '../engine/age.js';
@@ -68,6 +71,8 @@ const CommerceScreenWithFactoryTab = (_props) => {
     // ⚠️ A frame later: Solid's `render` empties the screen's root only after the cleanups have
     // run, and `releaseTabIcons` lets go of nothing still in the document.
     onCleanup(() => requestAnimationFrame(() => releaseTabIcons()));
+    // TEMPORARY PROBE; see the note there.
+    onCleanup(probeConsideredOperation);
     const handleOnClosing = () => audioTrigger('popup-close');
     const title = createMemo(() => Locale.compose('LOC_COMMERCE_SCREEN_TITLE', civName()));
 

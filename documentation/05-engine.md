@@ -24,6 +24,7 @@ through here — and everything the game raises comes back through here too.
 | `tooltip-setting.js` | the switch that hides every tooltip this mod draws; **off** by default |
 | `diplomacy.js` | proposing "Improve Trade Relations" |
 | `wait.js` | waiting for a queued operation to land |
+| `turn.js` | whether the local turn is still open; asked before every automatic command |
 | `age.js` | which age this is, worked out once per age |
 | `shift.js` | is Shift held? |
 
@@ -177,6 +178,7 @@ requestAssign(cityID, resourceValue, isOffMap = false)        // sends without r
 canUnassign(cityID, resourceValue, isOffMap = false)          // → boolean, guards null/undefined/-1
 requestUnassign(cityID, resourceValue, isOffMap = false)      // sends without re-checking
 requestClearSettlement(cityID)                                // one operation, not one per resource
+isAssignmentLocked()                                          // → the game has assignment shut altogether; one cheap read
 assignRefusalReasons(cityID, resourceValue, isOffMap = false) // → localised strings; diagnostics only
 ```
 
@@ -458,8 +460,7 @@ re-requests, is refused, is woken by its own refusal, and the cascade never ends
 per unit per turn; a deliberate click resets the budget. Holistic QoL+ documents the same
 freeze.
 
-⚠️ **Nothing is sent once End Turn is pressed** (`isLocalTurnOpen`: `hasSentTurnComplete()` or the
-turn not active). The end-turn automation walks merchants along their queued course and raises the
+⚠️ **Nothing is sent once End Turn is pressed** (`isLocalTurnOpen` in [`turn.js`](#turnjs--is-the-turn-still-open)). The end-turn automation walks merchants along their queued course and raises the
 very events a pass runs on; a route signed then is a command after `sendTurnComplete`, the engine
 un-readies the turn while the button still shows "please wait", and the turn never ends. Reported
 against 1.19 with `net_message_debug.log` showing "movement remaining after completing automation"
@@ -629,6 +630,28 @@ leave the sequence hanging forever.
 Used for `ResourceUnassigned` and `ResourceAssigned`. ⚠️ Note that `ResourceAssigned` fires
 for *every* player — see [Platform notes](03-platform-notes.md) and `ui/planner/place.js`,
 which for that reason polls the settlement directly instead.
+
+---
+
+## `turn.js` — is the turn still open
+
+```js
+isLocalTurnOpen()   // false from the moment End Turn is pressed; "cannot tell" is false too
+currentTurn()       // Game.turn, or 0
+```
+
+⚠️ **Nothing the mod does by itself may be sent once End Turn is pressed.** The end-turn automation
+moves units and raises the events the automatic passes run on, and a command sent then un-readies
+the turn. Four callers, and each has a pass on `LocalPlayerTurnBegin` that picks up what was held:
+
+| Caller | Where it asks |
+|---|---|
+| `merchant-orders.js` | before each merchant's order is advanced |
+| `treasure-convoys.js` | at the start of a pass |
+| `planner/auto-assign.js` | before a pass, never inside one — a rebuild stopped halfway would leave the empire unassigned |
+| `planner/hands-off.js` | before each release; the check itself still **adopts** while others play |
+
+What the player clicks is not guarded: it goes out as in the unmodded game.
 
 ---
 

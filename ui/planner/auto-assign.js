@@ -9,8 +9,9 @@
  * ⚠️ Only NEW resources are touched: what the player left unassigned they left on purpose. `known`
  * is seeded as soon as the game can answer, NOT on the first event - that swallowed it.
  *
- * ⚠️ There is no "resource acquired" event, so cheap ones are watched and each asks whether the
- * resource set grew or the empire gained room. The sweep behind them is the safety net; the event
+ * ⚠️ No "resource acquired" event is known to work, so cheap ones are watched and each asks whether
+ * the resource set grew or the empire gained room. `PlayerResourceChanged` is a candidate - see
+ * `probeResourceEvent`. The sweep behind them is the safety net; the event
  * list was wrong three times running and every gap looks identical to the player.
  *
  * ⚠️ A trigger that cannot be acted on yet is HELD, not dropped. Closing the screen raises no
@@ -26,6 +27,8 @@ import { getCommerceModel } from '../model/screen-model.js';
 import { onEngineEvent, onLocalPlayerEvent, stopEngineEvents } from '../engine/events.js';
 import { heldResourceType } from '../engine/resource-types.js';
 import { copyKey } from '../engine/resource-identity.js';
+import { isAssignmentLocked } from '../engine/operations.js';
+import { isLocalTurnOpen } from '../engine/turn.js';
 
 import CommerceOptions, {
     AutoAssignMode,
@@ -96,6 +99,15 @@ let knownCaps = null;
 let running = false;
 
 /**
+ * The board the last pass could place nothing on, as `boardSignature` spells it, or null.
+ *
+ * ⚠️ FOR THE SWEEP ONLY. An arrival nothing accepts - a City resource with room only in Towns - is
+ * kept for later, so every sweep used to read, score and `canStart` the whole empire again, every
+ * 15 s for as long as it waited. A real trigger always asks again, the start of a turn included.
+ */
+let stuckOn = null;
+
+/**
  * Whether a pass is in flight or about to be; the icon filter reads it to hide the icon before it
  * is drawn. ⚠️ `lastTriggerAt` exists because of event ORDER - the notification and these triggers
  * arrive in one burst and nothing promises which lands first.
@@ -145,19 +157,29 @@ function currentResourceValues() {
 
 /**
  * Total capacity and how much of it is filled - the cheap half of "is there anywhere to put
- * something now that there was not before". One walk over the cities for both.
+ * something now that there was not before". One walk over the cities for all of it.
+ * `room` is the same per settlement, as text, with Town or City: a move between two of them, or a
+ * Town growing into a City, changes no total.
  */
 function readBoardCounts() {
     let capacity = 0;
     let assigned = 0;
+    let room = '';
     const caps = new Map();
     for (const city of Players.get(GameContext.localPlayerID)?.Cities?.getCities() ?? []) {
         const cap = city.Resources?.getAssignedResourcesCap() ?? 0;
+        const held = city.Resources?.getAssignedResources()?.length ?? 0;
         capacity += cap;
-        assigned += city.Resources?.getAssignedResources()?.length ?? 0;
+        assigned += held;
+        room += `${city.id?.id}${city.isTown ? 't' : 'c'}${held}/${cap} `;
         caps.set(String(city.id?.id), { cap, cityID: city.id });
     }
-    return { capacity, assigned, caps };
+    return { capacity, assigned, caps, room };
+}
+
+/** Everything a sweep can see that would change what a pass does; see `stuckOn`. */
+function boardSignature(mode, fresh, room) {
+    return `${mode}|${[...fresh].join(',')}|${room}`;
 }
 
 /**
@@ -207,13 +229,22 @@ async function check(trigger, options = {}) {
         return;
     }
 
+    /*
+     * ⚠️ Dropped, not held: nothing below has been read, so `known` still lacks the arrival and the
+     * pass at `LocalPlayerTurnBegin` finds it. Asked before a pass only, never inside one - a
+     * rebuild stopped halfway would leave the empire unassigned.
+     */
+    if (!isLocalTurnOpen() || isAssignmentLocked()) {
+        return;
+    }
+
     // Past every guard, so whatever we were waiting for has cleared.
     blockedLogged = false;
 
     running = true;
     try {
         const current = currentResourceValues();
-        const { capacity, assigned, caps } = readBoardCounts();
+        const { capacity, assigned, caps, room } = readBoardCounts();
         if (known === null) {
             // Seeding should have happened long before this; if it somehow did not, do it
             // now rather than treat every resource the player owns as newly acquired.
@@ -265,6 +296,11 @@ async function check(trigger, options = {}) {
             }
             return;
         }
+        const signature = boardSignature(mode, fresh, room);
+        if (isSweep && signature === stuckOn) {
+            return;
+        }
+        stuckOn = null;
         clearLateArrivalChecks();
 
         const why =
@@ -303,6 +339,7 @@ async function check(trigger, options = {}) {
         if (placed > 0) {
             known = current;
         } else {
+            stuckOn = signature;
             log(`${trigger}: nothing was placed, leaving the arrival for the next pass`);
         }
     } catch (error) {
@@ -442,7 +479,32 @@ let subscriptions = [];
 let sweepTimer = null;
 
 /**
- * ⚠️ NOTHING IS LISTENED FOR WHILE THE SETTING IS OFF, AND OFF IS THE DEFAULT. This used to
+ * ⚠️ TEMPORARY PROBE (2026-12-23): `PlayerResourceChanged` is in the game's own event list
+ * (`gamecore-events.xml`) but no game screen listens for it, so what it carries and when it fires
+ * are unknown. If a line shows more owned than remembered, it is the missing trigger: move the name
+ * to PER_PLAYER_TRIGGER_EVENTS. "to assign" is the engine's own count, which the dock button prints
+ * and which could replace a walk over the pool if it matches. Remove either way.
+ * ⚠️ Capped, and it only reads.
+ */
+const PROBED_EVENT = 'PlayerResourceChanged';
+let probeLinesLeft = 10;
+
+function probeResourceEvent(data) {
+    if (probeLinesLeft <= 0) {
+        return;
+    }
+    probeLinesLeft--;
+    try {
+        warn(`[resource-event-probe] ${PROBED_EVENT} ${JSON.stringify(data)}: `
+            + `${currentResourceValues().size} owned, ${known?.size ?? 'none'} remembered, `
+            + `${Players.get(GameContext.localPlayerID)?.Resources?.getCountResourcesToAssign?.()} to assign`);
+    } catch (error) {
+        warn(`[resource-event-probe] could not read ${PROBED_EVENT}: ${error}`);
+    }
+}
+
+/**
+ * ⚠️ NOTHING IS LISTENED FOR WHILE THE SETTING IS OFF. This used to
  * attach unconditionally and answer "switched off" inside `check` - after a dozen subscriptions
  * had each woken a debounce and the sweep had fired all game. Attaching on the option instead is
  * exact rather than merely cheaper: there is no path from an engine event into this module.
@@ -462,6 +524,10 @@ function attachWatchers() {
         if (handle) {
             subscriptions.push(handle);
         }
+    }
+    const probe = onLocalPlayerEvent(PROBED_EVENT, probeResourceEvent);
+    if (probe) {
+        subscriptions.push(probe);
     }
     // The safety net behind all of them; see SWEEP_MS.
     sweepTimer = setInterval(() => scheduleCheck('periodic check', true, true), SWEEP_MS);

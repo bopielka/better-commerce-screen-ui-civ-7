@@ -84,6 +84,7 @@ const TOWN_PRODUCTION_PENALTY = 500000;
 const PRODUCTION_FALLBACK_WEIGHT = 1000;
 
 const FACTORY_CLASS = 'RESOURCECLASS_FACTORY';
+const CITY_CLASS = 'RESOURCECLASS_CITY';
 export const CAMEL_RESOURCE_TYPE = 'RESOURCE_CAMELS';
 
 /** Keeps the four import ranks apart within job 6. */
@@ -166,8 +167,15 @@ function canAssignCached(resource, cityID, key) {
     return answer;
 }
 
-/** The first copy of this kind that this settlement may actually take, if any. */
+/**
+ * The first copy of this kind that this settlement may actually take, if any.
+ * ⚠️ A City resource against a Town is refused by the data, not the engine: it was one `canStart`
+ * per copy per Town, asked again after every placement there. A group is one kind, so one test.
+ */
 function assignableCopy(group, settlement, blockedPairs, key) {
+    if (settlement.settlementNameData?.isTown && resourceClassOf(group[0]) === CITY_CLASS) {
+        return null;
+    }
     for (const resource of group) {
         // ⚠️ The pair key is only built when there is something to look up in - the normal case
         // is an empty set, and this runs per copy per settlement per placement.

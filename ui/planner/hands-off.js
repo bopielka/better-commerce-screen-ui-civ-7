@@ -28,6 +28,7 @@ import { getCommerceModel } from '../model/screen-model.js';
 import { isAssignmentInProgress } from './run.js';
 import { onEngineEvent, onEngineEvents, onLocalPlayerEvent, stopEngineEvents } from '../engine/events.js';
 import { waitForEngineEvent } from '../engine/wait.js';
+import { isLocalTurnOpen } from '../engine/turn.js';
 import { copyFromEvent, copyKey } from '../engine/resource-identity.js';
 import { heldResourceType } from '../engine/resource-types.js';
 
@@ -167,6 +168,15 @@ async function drain() {
     draining = true;
     try {
         while (queue.length > 0) {
+            /*
+             * ⚠️ Held HERE and not in `check`, which must go on ADOPTING while others play - a
+             * settlement can change hands then. Dropping the queue loses nothing: what is in it
+             * was left out of `approved`, so the check at the next turn's start finds it again.
+             */
+            if (!isLocalTurnOpen()) {
+                queue.length = 0;
+                return;
+            }
             const { cityID, resourceValue, isOffMap, resourceName } = queue.shift();
             const key = copyKey({ resourceValue, isOffMap });
             if (pushedBack.has(key)) {

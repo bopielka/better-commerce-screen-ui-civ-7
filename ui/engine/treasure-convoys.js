@@ -16,6 +16,9 @@
  * the engine answers a move it cannot honour with `UnitOperationsCleared`, which is what this
  * module listens for, so the convoy is woken by its own refusal and the cascade never ends.
  *
+ * ⚠️ NO COMMAND ONCE THE TURN IS ENDED - see ./turn.js. A convoy the end-turn automation brings
+ * home is unloaded when the next turn begins.
+ *
  * ⚠️ An unload is ANNOUNCED on `window`, not drawn here: the toast lives in screen/, which engine
  * may not import. `screen/treasure-toast.js` listens.
  */
@@ -30,6 +33,7 @@ import { PlotCoord } from '/core/ui/utilities/utilities-plotcoord.js';
 import { isTreasureAutoReturnEnabled } from './treasure-return-setting.js';
 import { unitKey } from './merchant.js';
 import { onEngineEvent, onLocalPlayerEvent } from './events.js';
+import { currentTurn, isLocalTurnOpen } from './turn.js';
 import { log, warn } from '../support/diagnostics.js';
 import { registerMemoryGauges } from '../support/memory-probe.js';
 
@@ -398,14 +402,6 @@ function moveArgs(location) {
  */
 const attempts = new Map();
 
-function currentTurn() {
-    try {
-        return Number(Game.turn);
-    } catch (error) {
-        return 0;
-    }
-}
-
 /** Entries from another turn; `mayAttempt` already treats them as absent. */
 function pruneAttempts() {
     const turn = currentTurn();
@@ -463,7 +459,7 @@ let scheduledMaySail = false;
 
 /** @param maySail whether this pass may issue movement, or only try to unload. */
 function processConvoys(maySail) {
-    if (processing || !isTreasureAutoReturnEnabled()) {
+    if (processing || !isTreasureAutoReturnEnabled() || !isLocalTurnOpen()) {
         return;
     }
     processing = true;
